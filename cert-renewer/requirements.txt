@@ -1,1 +1,16 @@
-acme>=3,<6
+# Exact pins (house rule: no unpinned dependency): the set this renewer
+# resolved to on its last build (acme 5.11.0 and its closure). Same set as
+# mesonet-gateway's renewer.
+acme==5.11.0
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==51.0.1
+idna==3.22
+josepy==2.3.0
+pycparser==3.12
+pyopenssl==26.5.1
+pyrfc3339==2.1.2
+requests==2.34.2
+typing-extensions==4.16.0
+urllib3==2.8.0
