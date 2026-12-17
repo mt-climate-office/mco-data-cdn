@@ -13,6 +13,7 @@ A single CloudFront distribution fronts multiple S3 origin buckets using path-ba
 | `/snotel/*` | `mco-snotel` | SNOTEL daily station data, SWE normals & plots (Parquet, PNG) |
 | `/mesonet/*` | `mco-mesonet` | Mesonet Parquet archive, station photos, air quality (private origin, via OAC) |
 | `/hhp/*` | `mco-hhp` | Headwaters Hydrology Project datasets (private origin, via OAC) |
+| `/dads/*` | `mco-dads` | DADS gridded meteorological data (private origin, via OAC) |
 
 A CloudFront Function strips the path prefix before forwarding to S3, so `/snodas/cogs/file.tif` resolves to `s3://mco-snodas/cogs/file.tif`. Directory-like paths (no file extension) serve the storage browser SPA instead of hitting S3.
 
