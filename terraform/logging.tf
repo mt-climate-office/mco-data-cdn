@@ -13,6 +13,14 @@ provider "aws" {
   alias   = "us_east_1"
   region  = "us-east-1"
   profile = var.aws_profile
+
+  # Cost tags (mco-aws asset catalog). common_tags is unchanged.
+  default_tags {
+    tags = {
+      Stack     = "mco-data-cdn"
+      IndexCode = var.index_code
+    }
+  }
 }
 
 data "aws_caller_identity" "current" {}
