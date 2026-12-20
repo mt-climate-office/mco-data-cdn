@@ -32,11 +32,6 @@ output "storage_browser_url" {
   value       = "https://${aws_cloudfront_distribution.data.domain_name}"
 }
 
-output "storage_browser_identity_pool_id" {
-  description = "Cognito Identity Pool ID for the storage browser"
-  value       = aws_cognito_identity_pool.storage_browser.id
-}
-
 output "storage_browser_app_bucket" {
   description = "S3 bucket hosting the storage browser app"
   value       = aws_s3_bucket.storage_browser_app.id
