@@ -107,6 +107,52 @@ resource "aws_cloudfront_cache_policy" "volatile" {
   }
 }
 
+# ---- Cache policy: Zarr stores appended in place -----------------------------
+# A daily append rewrites the newest chunks of a store under the same keys, so
+# under the archival policy a reader could get new metadata with day-old chunks,
+# or byte ranges from two versions of one shard. With a default TTL of 0,
+# CloudFront keeps its copy but checks it with S3 before each reuse (a 304 when
+# unchanged). An object that sets its own Cache-Control still gets that TTL, up
+# to max_ttl.
+resource "aws_cloudfront_cache_policy" "zarr" {
+  name        = "mco-zarr-cache-policy"
+  comment     = "Zarr stores appended in place: revalidate with S3 unless the object sets Cache-Control"
+  default_ttl = 0
+  max_ttl     = var.max_ttl
+  min_ttl     = 0
+
+  parameters_in_cache_key_and_forwarded_to_origin {
+    cookies_config {
+      cookie_behavior = "none"
+    }
+
+    headers_config {
+      header_behavior = "whitelist"
+      headers {
+        items = [
+          "Range",
+          "Origin",
+          "Access-Control-Request-Method",
+          "Access-Control-Request-Headers",
+          # Keeps the origins apart; see the geospatial policy.
+          "x-mco-origin",
+        ]
+      }
+    }
+
+    query_strings_config {
+      query_string_behavior = "whitelist"
+      query_strings {
+        # Same list as the geospatial policy, versionId included (time travel).
+        items = ["list-type", "prefix", "delimiter", "continuation-token", "versionId"]
+      }
+    }
+
+    enable_accept_encoding_brotli = true
+    enable_accept_encoding_gzip   = true
+  }
+}
+
 # ---- Cache policy: S3 listings through the CDN ------------------------------
 # Private origins have no public S3 endpoint, so the storage browser sends
 # ListObjectsV2 (?list-type=2) to /<key>/ on the CDN. S3 returns no
@@ -260,14 +306,15 @@ resource "aws_cloudfront_distribution" "data" {
   # Distribution-level error responses would intercept errors from data origins
   # too, breaking S3 ListBucket and proper 404s for missing data files.
 
-  # Listings for private origins: the browser sends ListObjectsV2 to the exact
-  # path /<key>/ with the parameters in the query string. This is the most
-  # specific pattern of all, so it is declared first. Directory requests for
-  # /<key>/ land here too; the strip_prefix function answers those with the SPA
-  # loader regardless of behavior. Public origins are listed straight from S3,
-  # never through the CDN, so they need no such behavior.
+  # Listings: ListObjectsV2 on the exact path /<key>/ with the parameters in the
+  # query string. This is the most specific pattern of all, so it is declared
+  # first. Directory requests for /<key>/ land here too; the strip_prefix
+  # function answers those with the SPA loader regardless of behavior. The data
+  # browser lists only private origins this way (public ones straight from S3),
+  # but every origin has the behavior, so a listing through the CDN is never
+  # cached for the archival TTL.
   dynamic "ordered_cache_behavior" {
-    for_each = { for k, v in var.origin_buckets : k => v if v.private }
+    for_each = var.origin_buckets
     content {
       path_pattern           = "/${ordered_cache_behavior.key}/"
       allowed_methods        = ["GET", "HEAD", "OPTIONS"]
@@ -301,6 +348,31 @@ resource "aws_cloudfront_distribution" "data" {
       compress               = true
 
       cache_policy_id            = aws_cloudfront_cache_policy.volatile.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.cors.id
+
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.strip_prefix.arn
+      }
+    }
+  }
+
+  # Zarr stores appended in place (e.g. /dads/*.zarr/*): revalidate on reuse.
+  # Must precede /<key>/*.
+  dynamic "ordered_cache_behavior" {
+    for_each = {
+      for p in var.zarr_path_patterns : p => split("/", trimprefix(p, "/"))[0]
+      if contains(keys(var.origin_buckets), split("/", trimprefix(p, "/"))[0])
+    }
+    content {
+      path_pattern           = ordered_cache_behavior.key
+      allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+      cached_methods         = ["GET", "HEAD"]
+      target_origin_id       = ordered_cache_behavior.value
+      viewer_protocol_policy = "redirect-to-https"
+      compress               = true
+
+      cache_policy_id            = aws_cloudfront_cache_policy.zarr.id
       response_headers_policy_id = aws_cloudfront_response_headers_policy.cors.id
 
       function_association {
@@ -454,6 +526,16 @@ resource "aws_cloudfront_function" "strip_prefix" {
 
       // If this is an S3 ListObjectsV2 call, always forward to S3
       if (request.querystring['list-type']) {
+        request.uri = stripped;
+        return request;
+      }
+
+      // Zarr v3 chunk keys (x.zarr/time/c/0) have no file extension, so the
+      // directory check below would answer them with HTML. Everything inside a
+      // .zarr/ store goes to S3, which also gives readers a real 404 for a
+      // missing chunk. A trailing slash is never an object key here: it is a
+      // folder in the data browser, so it falls through.
+      if (stripped.indexOf('.zarr/') !== -1 && stripped.charAt(stripped.length - 1) !== '/') {
         request.uri = stripped;
         return request;
       }
