@@ -15,7 +15,7 @@ A single CloudFront distribution fronts multiple S3 origin buckets using path-ba
 | `/hhp/*` | `mco-hhp` | Headwaters Hydrology Project datasets (private origin, via OAC) |
 | `/dads/*` | `mco-dads` | DADS gridded meteorological data (private origin, via OAC) |
 
-A CloudFront Function strips the path prefix before forwarding to S3, so `/snodas/cogs/file.tif` resolves to `s3://mco-snodas/cogs/file.tif`. Directory-like paths (no file extension) serve the storage browser SPA instead of hitting S3.
+A CloudFront Function strips the path prefix before forwarding to S3, so `/snodas/cogs/file.tif` resolves to `s3://mco-snodas/cogs/file.tif`. Directory-like paths (no file extension) serve the storage browser SPA instead of hitting S3. The exception is paths inside a `.zarr/` store, whose chunk keys have no extension: they go to S3 unless they end in `/`.
 
 ### Data browser
 
@@ -100,6 +100,11 @@ cache behavior:
 `daily/latest/`, `daily/percentiles/`, `raw/` and `stations.parquet` in
 mco-snotel (layout spec: mco-snotel `docs/bucket-layout.md`). Every other v1
 tree is dated and immutable.
+
+Zarr stores that are appended in place have their own list, `zarr_path_patterns`
+(default `["/dads/*.zarr/*"]`), and their own policy: the default TTL is 0, so
+CloudFront checks its copy with S3 before each reuse. An object that sets its own
+`Cache-Control` still gets that TTL.
 
 The account's quota is 75 cache behaviors per distribution (Service Quotas,
 `cloudfront`, "Cache behaviors per distribution"; it was 25 for years, so older

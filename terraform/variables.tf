@@ -104,10 +104,21 @@ variable "volatile_layout_paths" {
   ]
 }
 
+variable "zarr_path_patterns" {
+  description = <<-EOT
+    Full CDN path patterns of Zarr stores that are appended in place. CloudFront
+    revalidates these with S3 before reusing a cached copy, unless the object
+    sets its own Cache-Control. Patterns whose origin key is not in
+    origin_buckets are skipped. Each entry is one cache behavior.
+  EOT
+  type        = list(string)
+  default     = ["/dads/*.zarr/*"]
+}
+
 variable "listing_ttl" {
   description = <<-EOT
     Cache TTL in seconds for S3 ListObjectsV2 responses served through the CDN
-    (private origins only). Short, so a new prefix appears in the data browser
+    (the exact path /<key>/). Short, so a new prefix appears in the data browser
     almost immediately, but non-zero so a recursive walk of a large tree does
     not hammer S3.
   EOT
